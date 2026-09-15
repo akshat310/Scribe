@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/imageviewer.tsx","./src/components/statuspill.tsx","./src/components/tableeditor.tsx","./src/lib/api.ts","./src/pages/documentpage.tsx","./src/pages/homepage.tsx"],"version":"5.6.3"}

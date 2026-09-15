@@ -1,0 +1,10 @@
+storage/
+models/
+backend/tests/_storage/
+__pycache__/
+*.pyc
+.env
+node_modules/
+frontend/dist/
+.venv/
+venv/

@@ -1,0 +1,25 @@
+# Web
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+pydantic==2.10.4
+pydantic-settings>=2.6
+
+# Imaging / documents
+opencv-python-headless>=4.10
+numpy>=1.26
+pillow>=11.0
+PyMuPDF==1.25.1
+openpyxl==3.1.5
+
+# OCR tier 1 - PaddleOCR (detection + fast recognition)
+paddlepaddle==3.3.1
+paddleocr==3.7.0
+
+# OCR tier 2 - fine-tuned TrOCR through ONNX Runtime (no torch needed at runtime)
+onnxruntime==1.29.0        # swap for onnxruntime-gpu on a CUDA machine
+transformers==4.57.6       # only the TrOCRProcessor/tokenizer are used
+
+# Tests
+pytest>=8
+httpx>=0.27
