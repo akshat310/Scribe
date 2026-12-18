@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app import store
 from app.api import router
 from app.config import settings
 from app.pipeline import ocr
@@ -27,6 +28,9 @@ log = logging.getLogger("scribe")
 async def lifespan(app: FastAPI):
     # Load the models in the background so the API answers immediately and
     # the first upload does not pay the full start-up cost.
+    n = store.recover_interrupted()
+    if n:
+        log.warning("%d document(s) were interrupted by the last shutdown; marked failed", n)
     threading.Thread(target=ocr.warm_up, name="model-warmup", daemon=True).start()
     log.info("Scribe ready. Storage: %s", settings.storage_root)
     yield

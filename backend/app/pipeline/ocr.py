@@ -212,8 +212,44 @@ def engines_status() -> dict[str, Any]:
     }
 
 
+_REQUIRED = ("encoder_model.onnx", "decoder_model.onnx", "preprocessor_config.json")
+
+
+def ensure_trocr_files() -> None:
+    """Download the TrOCR export from the Hugging Face Hub if it is not on
+    disk yet. Files land in a temp folder and are moved into place only when
+    complete, so `available()` never sees a half-downloaded model."""
+    target = trocr.onnx_dir
+    if not settings.trocr_enabled or not settings.trocr_hf_repo:
+        return
+    if all(os.path.isfile(os.path.join(target, f)) for f in _REQUIRED):
+        return
+    import shutil
+
+    from huggingface_hub import snapshot_download
+
+    tmp = target.rstrip("/\\") + ".download"
+    log.info("TrOCR model not found in %s; downloading %s ...", target, settings.trocr_hf_repo)
+    t0 = time.perf_counter()
+    snapshot_download(settings.trocr_hf_repo, revision=settings.trocr_hf_revision,
+                      local_dir=tmp, allow_patterns=["*.onnx", "*.onnx.data", "*.json", "*.txt"])
+    shutil.rmtree(os.path.join(tmp, ".cache"), ignore_errors=True)
+    missing = [f for f in _REQUIRED if not os.path.isfile(os.path.join(tmp, f))]
+    if missing:
+        raise RuntimeError(f"{settings.trocr_hf_repo} is missing {', '.join(missing)}")
+    if os.path.isdir(target):
+        shutil.rmtree(target)
+    os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
+    os.replace(tmp, target)
+    log.info("TrOCR model downloaded in %.0f s", time.perf_counter() - t0)
+
+
 def warm_up() -> None:
     """Load both models at start-up so the first upload is not slow."""
+    try:
+        ensure_trocr_files()
+    except Exception as exc:  # keep serving with PaddleOCR alone
+        log.warning("could not fetch the TrOCR model: %s", exc)
     for eng in (paddle, trocr):
         if eng.available():
             try:

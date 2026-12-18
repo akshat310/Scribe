@@ -65,11 +65,34 @@ def save(doc: dict[str, Any]) -> None:
         os.replace(tmp, path)
 
 
+def exists(doc_id: str) -> bool:
+    try:
+        return os.path.isdir(_dir(doc_id))
+    except KeyError:
+        return False
+
+
+def recover_interrupted() -> int:
+    """Documents left queued/processing by a previous run will never be
+    picked up again (the work queue lives in memory). Mark them failed so
+    the UI stops waiting and offers a re-run."""
+    n = 0
+    root = _root()
+    for name in os.listdir(root) if os.path.isdir(root) else []:
+        doc = get(name)
+        if doc and doc.get("status") in ("queued", "processing"):
+            doc["status"] = "failed"
+            doc["error"] = "Interrupted by a server restart. Re-run extraction."
+            save(doc)
+            n += 1
+    return n
+
+
 def get(doc_id: str) -> dict[str, Any] | None:
     try:
         with open(_json_path(doc_id), encoding="utf-8") as fh:
             return json.load(fh)
-    except (FileNotFoundError, KeyError):
+    except (FileNotFoundError, NotADirectoryError, KeyError, json.JSONDecodeError):
         return None
 
 
@@ -94,9 +117,9 @@ def summary(doc: dict[str, Any]) -> dict[str, Any]:
 
 
 def delete(doc_id: str) -> bool:
-    d = _dir(doc_id)
-    if not os.path.isdir(d):
+    if not exists(doc_id):
         return False
+    d = _dir(doc_id)
     shutil.rmtree(d, ignore_errors=True)
     return True
 

@@ -44,6 +44,24 @@ def decode_pages(data: bytes, ext: str) -> list[np.ndarray]:
     return [img]
 
 
+def validate(data: bytes, ext: str) -> None:
+    """Cheap upload-time check that the file can be read at all, so a
+    broken upload is rejected immediately instead of failing later in the
+    background."""
+    if ext != ".pdf":
+        decode_pages(data, ext)
+        return
+    import fitz
+
+    try:
+        with fitz.open(stream=data, filetype="pdf") as pdf:
+            n = pdf.page_count
+    except Exception as exc:
+        raise ValueError("Could not open the PDF. Is the file a real PDF?") from exc
+    if n == 0:
+        raise ValueError("The PDF has no pages")
+
+
 # ---------------------------------------------------------------------------
 # Per-cell recognition
 # ---------------------------------------------------------------------------
@@ -122,7 +140,8 @@ def extract(data: bytes, ext: str) -> dict[str, Any]:
             lay = L.text_layout([b for b, _, _ in hits], page.shape[1], page.shape[0])
         if lay is None:
             pages_out.append({"index": pi, "width": page.shape[1], "height": page.shape[0],
-                              "strategy": "none", "preprocess": pre, "rows": 0})
+                              "strategy": "none", "preprocess": pre, "rows": 0,
+                              "_image": page})
             continue
 
         assigned = L.assign_to_cells(lay, hits)

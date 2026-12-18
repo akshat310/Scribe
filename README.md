@@ -54,6 +54,36 @@ Open <http://localhost:8000>. Both models load in the background at start-up
 For frontend development with hot reload run `npm run dev` in `frontend/`
 (port 5173, proxies `/api` to 8000).
 
+## Deploy on Render
+
+The repo has a `Dockerfile` and a `render.yaml` blueprint. One container
+serves the API and the built UI.
+
+1. **Put the TrOCR model on the Hugging Face Hub.** At 1.3 GB it can't go in
+   git. Upload the contents of `models/onnx/` to a model repo (private is
+   fine), for example:
+   ```powershell
+   huggingface-cli upload <hf-user>/scribe-trocr-onnx models/onnx . --repo-type model --private
+   ```
+2. **Push this repo to GitHub**, then in Render choose **New → Blueprint** and
+   select it.
+3. When asked, set `SCRIBE_TROCR_HF_REPO` to `<hf-user>/scribe-trocr-onnx`,
+   and `HF_TOKEN` to a read token if the repo is private.
+
+On the first boot the model downloads to the persistent disk at `/var/data`
+(a few minutes). It stays there for later deploys. Until it has downloaded,
+uploads are read by PaddleOCR alone. `/api/health` shows when
+`trocr.loaded` is true. The PaddleOCR models are built into the image.
+
+Notes:
+- **Plan.** Memory peaks at about 3.3 GB while a page is read (measured), so the blueprint
+  asks for the `pro` plan (4 GB). Smaller instances run out of memory on the first
+  upload. The persistent disk also needs a paid plan.
+- **Without a disk**, uploaded documents and the model are lost on every
+  deploy or restart.
+- **Single instance.** The job queue is in-process, so don't scale it to
+  more than one instance.
+
 ## How the auto-detection works
 
 1. **Preprocess** (`pipeline/preprocess.py`) — perspective correction for

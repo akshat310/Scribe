@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     paddle_lang: str = "en"
     trocr_onnx_dir: str = os.path.join(_ROOT, "models", "onnx")
     trocr_enabled: bool = True
+    # When trocr_onnx_dir is empty (e.g. a fresh cloud deploy) the export is
+    # fetched from this Hugging Face repo at start-up. A private repo needs
+    # HF_TOKEN in the environment.
+    trocr_hf_repo: str = ""
+    trocr_hf_revision: str | None = None
     trocr_max_tokens: int = 48
     # Below this Paddle confidence a cell is handed to TrOCR.
     rescore_threshold: float = 0.80

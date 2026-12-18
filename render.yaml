@@ -1,0 +1,22 @@
+# Render Blueprint: New > Blueprint, point it at this repo.
+services:
+  - type: web
+    name: scribe
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    # PaddleOCR + TrOCR together peak at ~3.3 GB of RAM while reading a page (measured); smaller plans get
+    # killed for running out of memory on the first upload.
+    plan: pro
+    healthCheckPath: /api/health
+    autoDeploy: true
+    disk:
+      name: scribe-data
+      mountPath: /var/data
+      sizeGB: 5          # 1.3 GB TrOCR model + uploaded documents
+    envVars:
+      - key: SCRIBE_TROCR_HF_REPO
+        sync: false      # e.g. your-hf-user/scribe-trocr-onnx; asked for on first deploy
+      - key: HF_TOKEN
+        sync: false      # only if that repo is private
+      - key: SCRIBE_MAX_UPLOAD_MB
+        value: "25"

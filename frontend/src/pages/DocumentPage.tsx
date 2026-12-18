@@ -9,7 +9,8 @@ export default function DocumentPage() {
   const { id = "" } = useParams();
   const nav = useNavigate();
   const [doc, setDoc] = useState<Doc | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);   // fatal: page can't be shown
+  const [notice, setNotice] = useState<string | null>(null); // recoverable: action failed
   const [columns, setColumns] = useState<string[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
   const [dirty, setDirty] = useState(false);
@@ -21,10 +22,14 @@ export default function DocumentPage() {
     try {
       const d = await api.get(id);
       setDoc(d);
-      if (d.table) {
+      // While a (re-)run is in flight the stored table is the stale one;
+      // take it only once processing has finished.
+      if (d.table && d.status === "done") {
         setColumns(d.table.columns);
         setRows(d.table.rows);
         setDirty(false);
+        setFocus(null);
+        setPage((p) => (p < d.table!.pages.length ? p : 0));
       }
     } catch (e) {
       setError((e as Error).message);
@@ -83,34 +88,49 @@ export default function DocumentPage() {
     setDirty(true);
   }
 
-  async function save() {
+  async function save(): Promise<boolean> {
     setSaving(true);
+    setNotice(null);
     try {
       const d = await api.saveTable(id, { columns, rows });
       setDoc(d);
       setDirty(false);
+      return true;
     } catch (e) {
-      setError((e as Error).message);
+      setNotice(`Could not save: ${(e as Error).message}`);
+      return false;
     } finally {
       setSaving(false);
     }
   }
 
   async function download(format: ExportFormat) {
-    if (dirty) await save();
+    // Export what the user sees: if the edits can't be saved, don't hand
+    // them a file that silently lacks them.
+    if (dirty && !(await save())) return;
     window.location.href = api.exportUrl(id, format);
   }
 
   async function reprocess() {
-    if (dirty && !confirm("Re-running extraction discards your edits. Continue?")) return;
-    await api.reprocess(id);
+    if (!confirm("Re-running extraction replaces the current table, including any edits. Continue?")) return;
+    setNotice(null);
+    try {
+      await api.reprocess(id);
+      setDirty(false);
+    } catch (e) {
+      setNotice(`Could not re-run: ${(e as Error).message}`);
+    }
     load();
   }
 
   async function remove() {
     if (!confirm("Delete this document?")) return;
-    await api.remove(id);
-    nav("/");
+    try {
+      await api.remove(id);
+      nav("/");
+    } catch (e) {
+      setNotice(`Could not delete: ${(e as Error).message}`);
+    }
   }
 
   if (error) return <div className="text-red-700 bg-red-50 border border-red-200 rounded-md p-4">{error} — <Link to="/" className="underline">back</Link></div>;
@@ -140,13 +160,20 @@ export default function DocumentPage() {
         </div>
       )}
 
+      {notice && (
+        <div className="bg-red-50 border border-red-200 text-red-800 rounded-md p-3 text-sm flex items-start gap-2">
+          <span className="flex-1">{notice}</span>
+          <button className="text-red-600 hover:underline" onClick={() => setNotice(null)}>dismiss</button>
+        </div>
+      )}
+
       {doc.status === "failed" && (
         <div className="bg-red-50 border border-red-200 text-red-800 rounded-md p-4 text-sm">
           Extraction failed: {doc.error}
         </div>
       )}
 
-      {doc.table && stats && (
+      {doc.table && stats && !working && (
         <>
           <div className="flex flex-wrap gap-3 text-sm">
             <Stat label="Rows" value={rows.length} />

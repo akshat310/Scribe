@@ -15,14 +15,17 @@ export default function HomePage() {
 
   const refresh = useCallback(() => api.list().then(setDocs).catch((e) => setError(e.message)), []);
 
+  useEffect(() => { refresh(); }, [refresh]);
+
+  // Keep polling while anything is still being processed. (Refreshing must
+  // not live in an effect that depends on `docs`: every refresh produces a
+  // new array, which would re-run the effect and refetch in a tight loop.)
+  const pending = docs.some((d) => d.status === "queued" || d.status === "processing");
   useEffect(() => {
-    refresh();
-    // Keep polling while anything is still being processed.
-    const t = setInterval(() => {
-      if (docs.some((d) => d.status === "queued" || d.status === "processing")) refresh();
-    }, 2500);
+    if (!pending) return;
+    const t = setInterval(refresh, 2500);
     return () => clearInterval(t);
-  }, [refresh, docs]);
+  }, [pending, refresh]);
 
   async function handleFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -43,7 +46,11 @@ export default function HomePage() {
 
   async function remove(id: string) {
     if (!confirm("Delete this document and its extracted data?")) return;
-    await api.remove(id);
+    try {
+      await api.remove(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
     refresh();
   }
 

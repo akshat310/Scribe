@@ -44,10 +44,13 @@ class TableIn(BaseModel):
 
 # ---------------------------------------------------------------------------
 def _process(doc_id: str) -> None:
-    doc = store.get(doc_id)
-    if doc is None:
-        return
     with _work:
+        # Read the record only once we hold the worker: while queued it may
+        # have been deleted, or edited/re-queued, and a copy read earlier
+        # would be stale.
+        doc = store.get(doc_id)
+        if doc is None or doc["status"] != "queued":
+            return
         doc["status"] = "processing"
         store.save(doc)
         try:
@@ -67,8 +70,9 @@ def _process(doc_id: str) -> None:
         except Exception as exc:
             log.exception("extraction failed for %s", doc_id)
             doc["status"] = "failed"
-            doc["error"] = str(exc)
-        store.save(doc)
+            doc["error"] = str(exc) or exc.__class__.__name__
+        if store.exists(doc_id):  # deleted mid-run: nothing to write back
+            store.save(doc)
 
 
 def _get_or_404(doc_id: str) -> dict[str, Any]:
@@ -95,11 +99,10 @@ async def upload(background: BackgroundTasks, file: UploadFile = File(...)) -> d
         raise HTTPException(400, "Uploaded file is empty")
     if len(data) > settings.max_upload_mb * 1024 * 1024:
         raise HTTPException(413, f"File exceeds the {settings.max_upload_mb} MB limit")
-    if ext != ".pdf":
-        try:
-            extract.decode_pages(data, ext)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc))
+    try:
+        extract.validate(data, ext)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
     doc = store.create(file.filename or f"upload{ext}", ext, data)
     background.add_task(_process, doc["id"])
     return store.summary(doc)
@@ -135,6 +138,7 @@ def update_table(doc_id: str, table: TableIn) -> dict[str, Any]:
     scored = [c["confidence"] for r in rows for c in r["cells"] if c["text"]]
     t["stats"].update({
         "rows": len(rows), "columns": n_cols, "cells_with_text": len(scored),
+        "avg_confidence": round(sum(scored) / len(scored), 4) if scored else None,
         "low_confidence_cells": sum(1 for r in rows for c in r["cells"]
                                     if c["text"] and c["confidence"] < 0.6 and not c["edited"]),
         "edited_cells": sum(1 for r in rows for c in r["cells"] if c["edited"]),
@@ -146,8 +150,8 @@ def update_table(doc_id: str, table: TableIn) -> dict[str, Any]:
 @router.post("/documents/{doc_id}/reprocess", status_code=status.HTTP_202_ACCEPTED)
 def reprocess(doc_id: str, background: BackgroundTasks) -> dict[str, Any]:
     doc = _get_or_404(doc_id)
-    if doc["status"] == "processing":
-        raise HTTPException(409, "Already processing")
+    if doc["status"] in ("queued", "processing"):
+        raise HTTPException(409, "Already queued or processing")
     doc["status"] = "queued"
     doc["error"] = None
     store.save(doc)
